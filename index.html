@@ -66,6 +66,12 @@ button{cursor:pointer}
 .done .nm{text-decoration:line-through;color:var(--mute)}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--sea);flex:none;margin-left:6px}
 .more{border:0;background:none;min-width:44px;min-height:44px;color:var(--mute);font-size:20px}
+.grip{flex:none;width:44px;align-self:stretch;min-height:52px;display:grid;place-items:center;color:var(--mute);touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;cursor:grab;margin-left:-6px}
+.grip svg{width:20px;height:20px;opacity:.7}
+.sorting{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.sorting .row{transition:transform .18s ease}
+.sorting .row.lift{transition:none;position:relative;z-index:2;background:var(--card);box-shadow:0 8px 22px rgba(0,0,0,.22);border-radius:12px;cursor:grabbing}
+.sorting .row.lift + .row{border-top-color:transparent}
 .add{display:flex;gap:8px;margin-top:12px}
 .add input{flex:1;min-height:48px;border:1px solid var(--line);background:var(--card);border-radius:14px;padding:0 14px;font-size:16px}
 .btn{min-height:48px;border:0;border-radius:14px;padding:0 18px;font-weight:700;background:var(--acc);color:#fff}
@@ -104,6 +110,7 @@ const parseDay = s => { const [y,m,d] = String(s||"").split("-").map(Number); re
 const fmtDay = s => { const d = parseDay(s); return d ? d.toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric"}) : "No date"; };
 const daysUntil = s => { const d = parseDay(s); if (!d) return null; const t = parseDay(todayStr()); return Math.round((d - t) / 864e5); };
 const CHECK = '<svg viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3L13 4.5"/></svg>';
+const GRIP = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h12M4 10h12M4 14h12"/></svg>';
 const KINDS = {pack: "Pack", task: "Before you leave"};
 const DEF_CATS = {pack: ["Clothes","Toiletries","Tech","Documents","Health","Misc"], task: ["Home","Kitchen","Security","Errands"]};
 
@@ -196,8 +203,9 @@ function renderList() {
   const cats = [...new Set(items.map(i => i.cat || "Misc"))];
   const cnt = k => { const a = h.items.filter(i => i.kind === k); return isTrip ? `${a.filter(i => i.done).length}/${a.length}` : a.length; };
   const rowHtml = i => isTrip
-    ? `<div class="row ${i.done ? "done" : ""}"><button class="chk" data-toggle="${esc(i.id)}" aria-pressed="${!!i.done}"><span class="box">${CHECK}</span><span class="nm">${esc(i.name)}</span>${i.added ? '<span class="dot" title="Added for this trip"></span>' : ""}</button><button class="more" data-item="${esc(i.id)}" aria-label="Edit ${esc(i.name)}">⋯</button></div>`
-    : `<div class="row"><button class="chk" data-item="${esc(i.id)}"><span class="nm">${esc(i.name)}</span></button><button class="more" data-item="${esc(i.id)}" aria-label="Edit ${esc(i.name)}">⋯</button></div>`;
+    ? `<div class="row ${i.done ? "done" : ""}"><button class="chk" data-toggle="${esc(i.id)}" aria-pressed="${!!i.done}"><span class="box">${CHECK}</span><span class="nm">${esc(i.name)}</span>${i.added ? '<span class="dot" title="Added for this trip"></span>' : ""}</button><button class="more" data-item="${esc(i.id)}" aria-label="Edit ${esc(i.name)}">⋯</button>${grip(i)}</div>`
+    : `<div class="row"><button class="chk" data-item="${esc(i.id)}"><span class="nm">${esc(i.name)}</span></button><button class="more" data-item="${esc(i.id)}" aria-label="Edit ${esc(i.name)}">⋯</button>${grip(i)}</div>`;
+  const grip = i => `<span class="grip" data-grip="${esc(i.id)}" title="Hold and drag to move">${GRIP}</span>`;
   const src = isTrip && h.templateId ? tpl(h.templateId) : null;
   const {n, d, p} = isTrip ? prog(h) : {};
   $app.innerHTML = `<header class="top"><button class="ib" data-act="back" aria-label="Back">‹</button><h1>${esc(h.name)}</h1><button class="ib" data-act="menu" aria-label="More actions">⋯</button></header>
@@ -206,7 +214,7 @@ function renderList() {
       <div class="bar"><i style="width:${p*100}%"></i></div><div class="pc">${n ? (d === n ? "All packed and ready. Have a great trip!" : `${d} of ${n} done`) : "Nothing on this trip yet"}</div></div>`
       : `<p style="color:var(--mute);margin:4px 2px 14px">This is a reusable list. Changes here apply to new trips started from it.</p>`}
     <div class="seg" role="group"><button data-tab="pack" aria-pressed="${tab==="pack"}">Pack<span class="n">${cnt("pack")}</span></button><button data-tab="task" aria-pressed="${tab==="task"}">Before you leave<span class="n">${cnt("task")}</span></button></div>
-    ${items.length ? cats.map(c => `<div class="cat">${esc(c)}</div><div class="list">${items.filter(i => (i.cat||"Misc") === c).map(rowHtml).join("")}</div>`).join("")
+    ${items.length ? cats.map(c => `<div class="cat">${esc(c)}</div><div class="list" data-cat="${esc(c)}">${items.filter(i => (i.cat||"Misc") === c).map(rowHtml).join("")}</div>`).join("")
       : `<p class="empty">${tab === "pack" ? "Nothing to pack yet." : "No before-you-leave tasks yet."} Add one below.</p>`}
     <form class="add" id="addForm"><input id="addName" placeholder="${tab === "pack" ? "Add an item to pack" : "Add a task, like “Hold the mail”"}" autocomplete="off" aria-label="New item"><button class="btn" type="submit">Add</button></form>
     ${isTrip ? `<div class="acts">
@@ -378,6 +386,53 @@ $app.addEventListener("submit", e => {
   const n = document.getElementById("addName"); n && n.focus();
   toast(`Added to ${cat}`, () => itemSheet(it.id), "Change group");
 });
+// ---- drag to reorder (touch, pen or mouse; works in iOS Safari via pointer events) ----
+let drag = null;
+$app.addEventListener("pointerdown", e => {
+  const g = e.target.closest(".grip"); if (!g || drag || (e.pointerType === "mouse" && e.button !== 0)) return;
+  const row = g.closest(".row"), list = row.parentElement, rows = [...list.children];
+  if (rows.length < 2) return;
+  e.preventDefault();
+  try { g.setPointerCapture(e.pointerId); } catch (err) {}
+  const from = rows.indexOf(row);
+  drag = {pid: e.pointerId, row, list, rows, from, to: from, y: e.clientY, y0: e.clientY, sy0: scrollY, h: row.offsetHeight,
+    tops: rows.map(r => r.offsetTop), mids: rows.map(r => r.offsetTop + r.offsetHeight / 2), raf: 0};
+  list.classList.add("sorting"); row.classList.add("lift");
+  if (navigator.vibrate) navigator.vibrate(8);
+  dragTick();
+});
+function dragMove() {
+  const d = drag, last = d.rows.length - 1;
+  const dy = Math.max(-d.tops[d.from], Math.min(d.tops[last] + d.rows[last].offsetHeight - d.h - d.tops[d.from], d.y - d.y0 + scrollY - d.sy0));
+  d.row.style.transform = `translateY(${dy}px)`;
+  const c = d.tops[d.from] + dy + d.h / 2;
+  let to = 0; d.mids.forEach((m, i) => { if (i !== d.from && m < c) to++; });
+  if (to === d.to) return; d.to = to;
+  d.rows.forEach((r, i) => { if (i === d.from) return;
+    r.style.transform = d.from < to && i > d.from && i <= to ? `translateY(${-d.h}px)` : to < d.from && i >= to && i < d.from ? `translateY(${d.h}px)` : ""; });
+}
+function dragTick() {
+  if (!drag) return;
+  const top = (document.querySelector(".top")?.offsetHeight || 60) + 40, bot = innerHeight - 60;
+  const v = drag.y < top ? -Math.min(14, (top - drag.y) / 3) : drag.y > bot ? Math.min(14, (drag.y - bot) / 3) : 0;
+  if (v) scrollBy(0, v);
+  dragMove();
+  drag.raf = requestAnimationFrame(dragTick);
+}
+window.addEventListener("pointermove", e => { if (!drag || e.pointerId !== drag.pid) return; e.preventDefault(); drag.y = e.clientY; dragMove(); }, {passive: false});
+function dragEnd(e) {
+  if (!drag || e.pointerId !== drag.pid) return;
+  const d = drag; drag = null; cancelAnimationFrame(d.raf);
+  d.list.classList.remove("sorting"); d.rows.forEach(r => { r.style.transform = ""; r.classList.remove("lift"); });
+  if (e.type === "pointercancel" || d.to === d.from) return;
+  const ids = d.rows.map(r => r.querySelector(".grip").dataset.grip);
+  ids.splice(d.to, 0, ids.splice(d.from, 1)[0]);
+  const h = host(), byId = new Map(h.items.map(i => [i.id, i])), set = new Set(ids);
+  let k = 0; h.items = h.items.map(i => set.has(i.id) ? byId.get(ids[k++]) : i);
+  commit();
+}
+window.addEventListener("pointerup", dragEnd);
+window.addEventListener("pointercancel", dragEnd);
 document.addEventListener("keydown", e => { if (e.key === "Escape" && $layer.innerHTML) close(); });
 
 // ---- boot ----
