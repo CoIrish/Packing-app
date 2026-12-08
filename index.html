@@ -72,6 +72,9 @@ button{cursor:pointer}
 .sorting .row{transition:transform .18s ease}
 .sorting .row.lift{transition:none;position:relative;z-index:2;background:var(--card);box-shadow:0 8px 22px rgba(0,0,0,.22);border-radius:12px;cursor:grabbing}
 .sorting .row.lift + .row{border-top-color:transparent}
+.addrow{display:flex;align-items:center;gap:8px;width:100%;border:0;border-top:1px solid var(--line);background:none;text-align:left;min-height:52px;padding:6px 8px 6px 14px;color:var(--acc);font-weight:700}
+.addrow input{flex:1;min-height:40px;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:0 10px;font-size:16px;font-weight:400;color:var(--ink)}
+.addrow .btn{min-height:40px;padding:0 14px;border-radius:10px}
 .add{display:flex;gap:8px;margin-top:12px}
 .add input{flex:1;min-height:48px;border:1px solid var(--line);background:var(--card);border-radius:14px;padding:0 14px;font-size:16px}
 .btn{min-height:48px;border:0;border-radius:14px;padding:0 18px;font-weight:700;background:var(--acc);color:#fff}
@@ -138,7 +141,7 @@ function seed() {
   ], trips: []};
 }
 
-let S = null, view = {name: "home"}, tab = "pack", newTrip = null, db = null, docRef = null, syncNote = "Saved on this device", saveTimer = null, lastUndo = null, writing = Promise.resolve();
+let addCat = null, addKey = "", S = null, view = {name: "home"}, tab = "pack", newTrip = null, db = null, docRef = null, syncNote = "Saved on this device", saveTimer = null, lastUndo = null, writing = Promise.resolve();
 const $app = document.getElementById("app"), $layer = document.getElementById("layer");
 
 function loadLocal() { try { const j = localStorage.getItem(KEY); return j ? JSON.parse(j) : null; } catch (e) { return null; } }
@@ -173,6 +176,7 @@ function whenText(s) {
 
 function render() {
   if (!S) return;
+  const k = view.name + view.id + tab; if (k !== addKey) { addCat = null; addKey = k; }
   if (view.name !== "home" && !host()) view = {name: "home"};
   if (view.name === "home") renderHome(); else renderList();
 }
@@ -214,9 +218,11 @@ function renderList() {
       <div class="bar"><i style="width:${p*100}%"></i></div><div class="pc">${n ? (d === n ? "All packed and ready. Have a great trip!" : `${d} of ${n} done`) : "Nothing on this trip yet"}</div></div>`
       : `<p style="color:var(--mute);margin:4px 2px 14px">This is a reusable list. Changes here apply to new trips started from it.</p>`}
     <div class="seg" role="group"><button data-tab="pack" aria-pressed="${tab==="pack"}">Pack<span class="n">${cnt("pack")}</span></button><button data-tab="task" aria-pressed="${tab==="task"}">Before you leave<span class="n">${cnt("task")}</span></button></div>
-    ${items.length ? cats.map(c => `<div class="cat">${esc(c)}</div><div class="list" data-cat="${esc(c)}">${items.filter(i => (i.cat||"Misc") === c).map(rowHtml).join("")}</div>`).join("")
+    ${items.length ? cats.map(c => `<div class="cat">${esc(c)}</div><div class="list" data-cat="${esc(c)}">${items.filter(i => (i.cat||"Misc") === c).map(rowHtml).join("")}${addCat === c
+      ? `<form class="addrow" data-add-form="${esc(c)}"><input placeholder="Add to ${esc(c)}" autocomplete="off" aria-label="New item in ${esc(c)}"><button class="btn">Add</button></form>`
+      : `<button class="addrow" data-add-to="${esc(c)}">+ Add to ${esc(c)}</button>`}</div>`).join("")
       : `<p class="empty">${tab === "pack" ? "Nothing to pack yet." : "No before-you-leave tasks yet."} Add one below.</p>`}
-    <form class="add" id="addForm"><input id="addName" placeholder="${tab === "pack" ? "Add an item to pack" : "Add a task, like “Hold the mail”"}" autocomplete="off" aria-label="New item"><button class="btn" type="submit">Add</button></form>
+    <form class="add" id="addForm"><input id="addName" placeholder="${items.length ? "Add to a new group" : tab === "pack" ? "Add an item to pack" : "Add a task, like “Hold the mail”"}" autocomplete="off" aria-label="New item"><button class="btn" type="submit">Add</button></form>
     ${isTrip ? `<div class="acts">
       ${src ? `<button class="btn alt wide" data-act="save-back">Update “${esc(src.name)}” with this trip’s list</button>` : ""}
       <button class="btn alt wide" data-act="save-new">Save as a new list</button></div>`
@@ -358,7 +364,8 @@ $app.addEventListener("click", e => {
   const d = b.dataset;
   if (d.openTrip) { view = {name: "trip", id: d.openTrip}; tab = "pack"; render(); scrollTo(0,0); return; }
   if (d.openTpl) { view = {name: "tpl", id: d.openTpl}; tab = "pack"; render(); scrollTo(0,0); return; }
-  if (d.tab) { tab = d.tab; render(); return; }
+  if (d.tab) { tab = d.tab; addCat = null; render(); return; }
+  if (d.addTo) { addCat = d.addTo; render(); const f = document.querySelector("[data-add-form] input"); f && f.focus(); return; }
   if (d.toggle) { const it = host().items.find(i => i.id === d.toggle); if (it) { it.done = !it.done; commit(); } return; }
   if (d.item) { itemSheet(d.item); return; }
   switch (d.act) {
@@ -375,22 +382,48 @@ $app.addEventListener("click", e => {
   }
 });
 $app.addEventListener("submit", e => {
+  if (e.target.dataset.addForm !== undefined) { e.preventDefault(); addInline(e.target); return; }
   if (e.target.id !== "addForm") return;
   e.preventDefault();
   const inp = document.getElementById("addName"), name = inp.value.trim(); if (!name) return;
   const h = host(), items = h.items.filter(i => i.kind === tab);
-  const cat = items.length ? items[items.length - 1].cat : DEF_CATS[tab][0];
-  const it = {id: uid(), name, cat, kind: tab};
-  if (view.name === "trip") { it.done = false; if (h.templateId) it.added = true; }
-  h.items.push(it); commit();
-  const n = document.getElementById("addName"); n && n.focus();
+  if (items.length) { inp.value = ""; groupSheet(name); return; }
+  const cat = DEF_CATS[tab][0];
+  const it = newItem(h, name, cat); h.items.push(it); commit();
   toast(`Added to ${cat}`, () => itemSheet(it.id), "Change group");
 });
+function newItem(h, name, cat) {
+  const it = {id: uid(), name, cat, kind: tab};
+  if (view.name === "trip") { it.done = false; if (h.templateId) it.added = true; }
+  return it;
+}
+function addInline(f) {
+  const cat = f.dataset.addForm, name = f.querySelector("input").value.trim();
+  if (!name) { addCat = null; render(); return; }
+  const h = host(); let at = -1;
+  h.items.forEach((i, n) => { if (i.kind === tab && (i.cat || "Misc") === cat) at = n; });
+  h.items.splice(at + 1, 0, newItem(h, name, cat)); commit();
+  const n = document.querySelector("[data-add-form] input"); n && n.focus();
+}
+function groupSheet(name) {
+  const h = host(), have = [...new Set(h.items.filter(i => i.kind === tab).map(i => i.cat || "Misc"))];
+  sheet(`<h3>Add “${esc(name)}” to which group?</h3><div class="pick">
+    ${have.map(c => `<button type="button" data-g="${esc(c)}"><span>${esc(c)}</span></button>`).join("")}</div>
+    <label class="f" for="ng">Or start a new group</label><form id="gf" class="add" style="margin-top:0"><input id="ng" placeholder="Group name" autocomplete="off"><button class="btn">Add</button></form>
+    <div class="acts"><button type="button" class="btn alt wide" id="no">Cancel</button></div>`, sc => {
+    const put = cat => { const it = newItem(h, name, cat); let at = -1;
+      h.items.forEach((i, n) => { if (i.kind === tab && (i.cat || "Misc") === cat) at = n; });
+      if (at < 0) h.items.push(it); else h.items.splice(at + 1, 0, it); close(); commit(); toast(`Added to ${cat}`); };
+    sc.querySelectorAll("[data-g]").forEach(b => b.onclick = () => put(b.dataset.g));
+    sc.querySelector("#gf").onsubmit = e => { e.preventDefault(); const v = sc.querySelector("#ng").value.trim(); if (v) put(v); };
+    sc.querySelector("#no").onclick = close;
+  });
+}
 // ---- drag to reorder (touch, pen or mouse; works in iOS Safari via pointer events) ----
 let drag = null;
 $app.addEventListener("pointerdown", e => {
   const g = e.target.closest(".grip"); if (!g || drag || (e.pointerType === "mouse" && e.button !== 0)) return;
-  const row = g.closest(".row"), list = row.parentElement, rows = [...list.children];
+  const row = g.closest(".row"), list = row.parentElement, rows = [...list.querySelectorAll(":scope > .row")];
   if (rows.length < 2) return;
   e.preventDefault();
   try { g.setPointerCapture(e.pointerId); } catch (err) {}
