@@ -66,6 +66,11 @@ button{cursor:pointer}
 .done .nm{text-decoration:line-through;color:var(--mute)}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--sea);flex:none;margin-left:6px}
 .more{border:0;background:none;min-width:44px;min-height:44px;color:var(--mute);font-size:20px}
+.row{position:relative;overflow:hidden}
+.rin{flex:1;display:flex;align-items:center;align-self:stretch;background:var(--card);position:relative;z-index:1;touch-action:pan-y;transition:transform .2s ease}
+.rin.swiping{transition:none}
+.rdel{position:absolute;top:0;right:0;bottom:0;width:120px;border:0;background:#d93a1f;color:#fff;font-weight:700;padding-left:32px}
+.sorting .row{overflow:visible}
 .grip{flex:none;width:44px;align-self:stretch;min-height:52px;display:grid;place-items:center;color:var(--mute);touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;cursor:grab;margin-left:-6px}
 .grip svg{width:20px;height:20px;opacity:.7}
 .sorting{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
@@ -207,8 +212,9 @@ function renderList() {
   const cats = [...new Set(items.map(i => i.cat || "Misc"))];
   const cnt = k => { const a = h.items.filter(i => i.kind === k); return isTrip ? `${a.filter(i => i.done).length}/${a.length}` : a.length; };
   const rowHtml = i => isTrip
-    ? `<div class="row ${i.done ? "done" : ""}"><button class="chk" data-toggle="${esc(i.id)}" aria-pressed="${!!i.done}"><span class="box">${CHECK}</span><span class="nm">${esc(i.name)}</span>${i.added ? '<span class="dot" title="Added for this trip"></span>' : ""}</button><button class="more" data-item="${esc(i.id)}" aria-label="Edit ${esc(i.name)}">⋯</button>${grip(i)}</div>`
-    : `<div class="row"><button class="chk" data-item="${esc(i.id)}"><span class="nm">${esc(i.name)}</span></button><button class="more" data-item="${esc(i.id)}" aria-label="Edit ${esc(i.name)}">⋯</button>${grip(i)}</div>`;
+    ? `<div class="row ${i.done ? "done" : ""}">${del(i)}<div class="rin"><button class="chk" data-toggle="${esc(i.id)}" aria-pressed="${!!i.done}"><span class="box">${CHECK}</span><span class="nm">${esc(i.name)}</span>${i.added ? '<span class="dot" title="Added for this trip"></span>' : ""}</button><button class="more" data-item="${esc(i.id)}" aria-label="Edit ${esc(i.name)}">⋯</button>${grip(i)}</div></div>`
+    : `<div class="row">${del(i)}<div class="rin"><button class="chk" data-item="${esc(i.id)}"><span class="nm">${esc(i.name)}</span></button><button class="more" data-item="${esc(i.id)}" aria-label="Edit ${esc(i.name)}">⋯</button>${grip(i)}</div></div>`;
+  const del = i => `<button class="rdel" data-del="${esc(i.id)}" tabindex="-1">Delete</button>`;
   const grip = i => `<span class="grip" data-grip="${esc(i.id)}" title="Hold and drag to move">${GRIP}</span>`;
   const src = isTrip && h.templateId ? tpl(h.templateId) : null;
   const {n, d, p} = isTrip ? prog(h) : {};
@@ -419,6 +425,48 @@ function groupSheet(name) {
     sc.querySelector("#no").onclick = close;
   });
 }
+// ---- swipe left to delete ----
+const OPEN = 88;
+let sw = null, openRin = null, eatClick = false;
+const setX = (rin, x) => { rin.style.transform = x ? `translateX(${x}px)` : ""; };
+function closeOpen() { if (openRin) { setX(openRin, 0); openRin = null; } }
+function deleteItem(id) {
+  const h = host(), it = h.items.find(i => i.id === id); if (!it) return;
+  const j = snapshot(); h.items = h.items.filter(i => i.id !== id); openRin = null; commit();
+  toast(`Deleted “${it.name}”`, restoreFrom(j));
+}
+$app.addEventListener("pointerdown", e => {
+  eatClick = false;
+  if (e.target.closest(".grip,.rdel")) return;
+  const rin = e.target.closest(".rin");
+  if (openRin && rin !== openRin) { closeOpen(); eatClick = true; return; }
+  if (!rin || sw || drag || (e.pointerType === "mouse" && e.button !== 0)) return;
+  sw = {rin, pid: e.pointerId, x0: e.clientX, y0: e.clientY, base: rin === openRin ? -OPEN : 0, on: false, dx: 0};
+});
+window.addEventListener("pointermove", e => {
+  if (!sw || e.pointerId !== sw.pid) return;
+  const dx = e.clientX - sw.x0, dy = e.clientY - sw.y0;
+  if (!sw.on) {
+    if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { sw = null; return; }
+    if (Math.abs(dx) < 10) return;
+    sw.on = true; sw.rin.classList.add("swiping"); try { sw.rin.setPointerCapture(sw.pid); } catch (err) {}
+  }
+  sw.dx = dx; setX(sw.rin, Math.min(0, sw.base + dx));
+});
+function swipeEnd(e) {
+  if (!sw || e.pointerId !== sw.pid) return;
+  const s = sw; sw = null;
+  if (!s.on) { if (s.base) { closeOpen(); eatClick = true; } return; }
+  eatClick = true; s.rin.classList.remove("swiping");
+  const x = Math.min(0, s.base + s.dx), w = s.rin.offsetWidth;
+  if (e.type !== "pointercancel" && x < -w * 0.6) { setX(s.rin, -w); setTimeout(() => deleteItem(s.rin.parentElement.querySelector(".rdel").dataset.del), 150); return; }
+  if (e.type !== "pointercancel" && x < -OPEN / 2) { setX(s.rin, -OPEN); openRin = s.rin; } else { setX(s.rin, 0); if (openRin === s.rin) openRin = null; }
+}
+window.addEventListener("pointerup", swipeEnd);
+window.addEventListener("pointercancel", swipeEnd);
+$app.addEventListener("click", e => { if (eatClick) { eatClick = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+$app.addEventListener("click", e => { const b = e.target.closest(".rdel"); if (b) { e.stopImmediatePropagation(); deleteItem(b.dataset.del); } }, true);
+
 // ---- drag to reorder (touch, pen or mouse; works in iOS Safari via pointer events) ----
 let drag = null;
 $app.addEventListener("pointerdown", e => {
